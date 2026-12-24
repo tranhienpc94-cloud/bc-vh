@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>BC VH</title>
+<link rel="manifest" href="manifest.webmanifest"><link rel="apple-touch-icon" href="icon.png"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="BC VH"><meta name="theme-color" content="#0b1f44">
+<style>
+*{box-sizing:border-box;margin:0}
+body{background:#0b1f44;color:#fff;font:17px/1.5 -apple-system,"Segoe UI",system-ui,Arial,sans-serif;min-height:100vh;display:grid;place-items:center;padding:24px}
+form{width:100%;max-width:340px;display:grid;gap:14px}
+h1{font-size:34px;color:#f2c14e;line-height:1.1}
+label{font-weight:600}
+input,button{width:100%;min-height:50px;border-radius:10px;font-family:inherit;font-size:18px;padding:10px 14px}
+input{border:2px solid #8ea1bf;background:#fff;color:#0b1f44;margin-top:6px}
+button{border:0;background:#f2c14e;color:#0b1f44;font-weight:700}
+button:disabled{opacity:.6}
+:focus-visible{outline:3px solid #fff;outline-offset:2px}
+p{color:#c9d6ee;min-height:26px;font-size:15px}
+</style>
+</head>
+<body>
+<form id="f"><h1>BC VH</h1><label>Mã truy cập<input id="ma" type="password" autocomplete="current-password" required></label><button id="nut">Mở app</button><p id="tb" role="status">Đang tải số liệu…</p></form>
+<script>
+/* data.bin = salt(16) iv(16) hmac(32) aes-cbc. Khoá = PBKDF2-SHA256(mã, salt, 600000) → 32 byte AES + 32 byte HMAC. */
+(() => {
+  const el = i => document.getElementById(i), KEY = 'bcvh-khoa', C = crypto.subtle, hex = b => [...b].map(x => x.toString(16).padStart(2, '0')).join('');
+  const bao = t => { el('tb').textContent = t; };
+  const tai = fetch('data.bin?t=' + Date.now(), { cache: 'no-store' }).then(async r => { if (!r.ok) throw Error('HTTP ' + r.status); return new Uint8Array(await r.arrayBuffer()); });
+  async function mo(bits) {
+    const d = await tai, k = await C.importKey('raw', bits.slice(32), { name: 'HMAC', hash: 'SHA-256' }, false, ['verify']);
+    const than = new Uint8Array(16 + d.length - 64); than.set(d.slice(16, 32)); than.set(d.slice(64), 16);
+    if (!await C.verify('HMAC', k, d.slice(32, 64), than)) return false;
+    const a = await C.importKey('raw', bits.slice(0, 32), 'AES-CBC', false, ['decrypt']);
+    const html = new TextDecoder().decode(await C.decrypt({ name: 'AES-CBC', iv: d.slice(16, 32) }, a, d.slice(64)));
+    document.open(); document.write(html); document.close(); return true;
+  }
+  tai.then(async d => {
+    let s = null; try { s = JSON.parse(localStorage.getItem(KEY)); } catch (e) {}
+    if (s && s.salt === hex(d.slice(0, 16)) && await mo(new Uint8Array(s.k))) return;
+    bao('Nhập mã một lần, điện thoại sẽ nhớ cho lần sau.');
+  }).catch(e => bao('Không tải được số liệu, kiểm tra mạng rồi mở lại app. (' + e.message + ')'));
+  el('f').onsubmit = async e => {
+    e.preventDefault(); el('nut').disabled = true; bao('Đang mở…');
+    try {
+      const d = await tai, salt = d.slice(0, 16), p = await C.importKey('raw', new TextEncoder().encode(el('ma').value), 'PBKDF2', false, ['deriveBits']);
+      const bits = new Uint8Array(await C.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt, iterations: 600000 }, p, 512));
+      if (await mo(bits)) { try { localStorage.setItem(KEY, JSON.stringify({ salt: hex(salt), k: [...bits] })); } catch (x) {} return; }
+      bao('Sai mã, nhập lại giúp em.');
+    } catch (x) { bao('Không mở được: ' + x.message); }
+    el('nut').disabled = false;
+  };
+})();
+</script>
+</body>
+</html>
